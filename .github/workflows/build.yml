@@ -21,12 +21,12 @@ jobs:
         include:
           - name: Windows portable
             os: windows-latest
-            command: npm run dist -- --win portable --x64
+            command: npm run dist -- --win portable --x64 --publish never
             artifact: medlabeller-windows-portable
             output: dist/*.exe
           - name: macOS Universal
             os: macos-latest
-            command: npm run dist -- --mac zip --universal
+            command: npm run dist -- --mac zip --universal --publish never
             artifact: medlabeller-macos-universal
             output: dist/*.zip
 
