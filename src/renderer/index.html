@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MedLabeller</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <section id="launcher" class="launcher">
+      <div class="launcher-panel">
+        <div class="app-mark">ML</div>
+        <h1>MedLabeller</h1>
+        <p>Medical image feedback / 医学影像反馈</p>
+        <div class="launch-guidance">
+          <section>
+            <h2>Start / 开始</h2>
+            <ol>
+              <li>Click <strong>Choose Data Folder</strong>. / 点击 <strong>Choose Data Folder</strong>。</li>
+              <li>Select the folder that contains <strong>dataset.json</strong> and image subfolders. / 选择包含 <strong>dataset.json</strong> 和图像子文件夹的数据目录。</li>
+              <li>Choose the disease label buttons when you disagree with the predefined label. / 如不同意预设标签，请点击下方疾病标签按钮。</li>
+            </ol>
+          </section>
+          <section>
+            <h2>Keyboard / 键盘</h2>
+            <ul>
+              <li><kbd>←</kbd> <kbd>→</kbd> previous or next image / 上一张或下一张</li>
+              <li><kbd>Enter</kbd> submit and go next / 提交并进入下一张</li>
+              <li><kbd>a</kbd> <kbd>b</kbd> <kbd>c</kbd> etc. select labels / 选择标签</li>
+              <li><kbd>+</kbd> <kbd>-</kbd> zoom, <kbd>0</kbd> fit image / 缩放和适应图像</li>
+              <li>Drag image or use sliders after zooming / 放大后可拖动图像或使用滑块查看</li>
+            </ul>
+          </section>
+        </div>
+        <button id="selectFolderButton" class="primary-button" type="button">Choose Data Folder</button>
+        <div id="launchStatus" class="launch-status" role="status"></div>
+      </div>
+    </section>
+
+    <main id="workspace" class="workspace hidden" tabindex="-1">
+      <header class="topbar">
+        <div class="brand-block">
+          <strong>MedLabeller</strong>
+          <span id="dataFolderPath"></span>
+        </div>
+        <div class="shortcut-strip" aria-label="Keyboard guide">
+          <span><kbd>←</kbd><kbd>→</kbd> Image / 图片</span>
+          <span><kbd>Enter</kbd> Confirm or submit / 确认或提交</span>
+          <span><kbd>Backspace</kbd> Clear / 清除</span>
+          <span><kbd>Letter</kbd> Label / 标签</span>
+          <span><kbd>+</kbd><kbd>-</kbd><kbd>0</kbd> Zoom / 缩放</span>
+        </div>
+        <div class="top-actions">
+          <button id="settingsButton" class="tool-button" type="button">Labels</button>
+          <button id="changeFolderButton" class="tool-button" type="button">Data Folder</button>
+        </div>
+      </header>
+
+      <nav id="groupBar" class="group-bar" aria-label="Image folders"></nav>
+
+      <section class="work-area">
+        <section class="viewer-panel" aria-label="Image viewer">
+          <header class="image-toolbar">
+            <div class="image-nav">
+              <button id="previousImageButton" class="icon-button" type="button" title="Previous image" aria-label="Previous image">
+                &lt;
+              </button>
+              <button id="nextImageButton" class="icon-button" type="button" title="Next image" aria-label="Next image">
+                &gt;
+              </button>
+              <span id="imageCounter" class="image-counter">0 / 0</span>
+              <span id="imageName" class="image-name"></span>
+            </div>
+
+            <div class="viewer-actions">
+              <div class="segmented" aria-label="View mode">
+                <button id="singleViewButton" type="button" data-view-mode="single">Single</button>
+                <button id="gridViewButton" type="button" data-view-mode="grid">Grid</button>
+                <button id="listViewButton" type="button" data-view-mode="list">List</button>
+              </div>
+              <div class="zoom-controls" aria-label="Zoom controls">
+                <button id="zoomOutButton" class="icon-button" type="button" title="Zoom out" aria-label="Zoom out">-</button>
+                <span id="zoomValue" class="zoom-value">100%</span>
+                <button id="zoomInButton" class="icon-button" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+                <button id="zoomResetButton" class="icon-button" type="button" title="Fit full image" aria-label="Fit full image">⤢</button>
+              </div>
+            </div>
+          </header>
+
+          <div id="singleView" class="single-view">
+            <div id="imageStage" class="image-stage">
+              <div id="imageCanvas" class="image-canvas">
+                <img id="mainImage" alt="" draggable="false" />
+                <div id="emptyImageMessage" class="empty-message hidden">No images in this folder</div>
+              </div>
+              <input id="panYSlider" class="pan-slider pan-slider-y" type="range" min="0" max="0" value="0" step="1" aria-label="Vertical image position" />
+              <input id="panXSlider" class="pan-slider pan-slider-x" type="range" min="0" max="0" value="0" step="1" aria-label="Horizontal image position" />
+              <div class="slider-corner" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <div id="gridView" class="grid-view hidden"></div>
+          <div id="listView" class="list-view hidden"></div>
+        </section>
+
+        <section class="feedback-panel" aria-label="Feedback">
+          <div class="feedback-primary">
+            <button id="confirmPredefinedButton" class="confirm-button" type="button">
+              <span id="confirmStateBadge" class="confirm-state-badge">Not confirmed / 未确认</span>
+              <span class="confirm-action">Confirm Label / 确认标签</span>
+              <span id="predefinedLabelText"></span>
+              <span id="confirmKeyCue" class="button-cue"><kbd>Enter</kbd></span>
+            </button>
+            <span id="recordState" class="record-state">No record</span>
+          </div>
+
+          <div id="labelOptions" class="label-options" aria-label="Selectable labels"></div>
+
+          <div class="freeform-row">
+            <label>
+              Other Labels / 其他标签
+              <input id="customLabelInput" type="text" autocomplete="off" />
+            </label>
+            <label>
+              Description / 描述
+              <input id="descriptionInput" type="text" autocomplete="off" />
+            </label>
+          </div>
+
+          <div class="submit-row">
+            <span id="saveStatus" class="save-status"></span>
+            <button id="clearButton" class="secondary-button" type="button">
+              Clear <span class="button-cue"><kbd>Backspace</kbd></span>
+            </button>
+            <button id="submitButton" class="primary-button" type="button">
+              Submit <span id="submitKeyCue" class="button-cue"><kbd>Enter</kbd></span>
+            </button>
+          </div>
+          <div id="annotationFlash" class="annotation-flash" role="status" aria-live="polite"></div>
+        </section>
+      </section>
+    </main>
+
+    <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <section class="modal">
+        <header class="modal-header">
+          <h2 id="settingsTitle">Labels</h2>
+          <button id="closeSettingsButton" class="icon-button" type="button" title="Close" aria-label="Close">x</button>
+        </header>
+        <div id="labelEditor" class="label-editor"></div>
+        <div id="settingsError" class="settings-error"></div>
+        <footer class="modal-footer">
+          <button id="addLabelButton" class="secondary-button" type="button">Add Label</button>
+          <div class="modal-actions">
+            <button id="cancelSettingsButton" class="secondary-button" type="button">Cancel</button>
+            <button id="saveSettingsButton" class="primary-button" type="button">Save</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

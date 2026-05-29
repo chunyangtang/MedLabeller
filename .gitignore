@@ -1,0 +1,13 @@
+node_modules/
+dist/
+sample-data/
+.npm-cache/
+.electron-cache/
+.electron-builder-cache/
+.medlabeller-runtime/
+*.log
+
+# Data folders may generate these during local testing.
+**/medlabeller-results.json
+**/medlabeller-settings.json
+**/*.tmp

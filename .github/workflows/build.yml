@@ -1,0 +1,88 @@
+name: Build preview release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows portable
+            os: windows-latest
+            command: npm run dist -- --win portable --x64
+            artifact: medlabeller-windows-portable
+            output: dist/*.exe
+          - name: macOS Universal
+            os: macos-latest
+            command: npm run dist -- --mac zip --universal
+            artifact: medlabeller-macos-universal
+            output: dist/*.zip
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run smoke test
+        run: npm run smoke-test
+
+      - name: Run UI smoke test
+        run: npm run ui-smoke-test
+
+      - name: Build package
+        run: ${{ matrix.command }}
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+
+  preview-release:
+    name: Publish preview release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Refresh preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release delete preview --cleanup-tag --yes || true
+          git tag -f preview "$GITHUB_SHA"
+          git push origin refs/tags/preview --force
+          mapfile -d '' files < <(find release-assets -type f -print0)
+          gh release create preview "${files[@]}" \
+            --title "MedLabeller Preview" \
+            --notes "Automated preview build for commit ${GITHUB_SHA}." \
+            --prerelease \
+            --latest=false
