@@ -22,14 +22,14 @@
             <ol>
               <li>Click <strong>Choose Data Folder</strong>. / 点击 <strong>Choose Data Folder</strong>。</li>
               <li>Select the folder that contains <strong>dataset.json</strong> and image subfolders. / 选择包含 <strong>dataset.json</strong> 和图像子文件夹的数据目录。</li>
-              <li>Choose the disease label buttons when you disagree with the predefined label. / 如不同意预设标签，请点击下方疾病标签按钮。</li>
+              <li>Complete every required label group, then submit. / 完成每个必填标签组后提交。</li>
             </ol>
           </section>
           <section>
             <h2>Keyboard / 键盘</h2>
             <ul>
               <li><kbd>←</kbd> <kbd>→</kbd> previous or next image / 上一张或下一张</li>
-              <li><kbd>Enter</kbd> submit and go next / 提交并进入下一张</li>
+              <li><kbd>Enter</kbd> validate, submit, and go next / 校验、提交并进入下一张</li>
               <li><kbd>a</kbd> <kbd>b</kbd> <kbd>c</kbd> etc. select labels / 选择标签</li>
               <li><kbd>+</kbd> <kbd>-</kbd> zoom, <kbd>0</kbd> fit image / 缩放和适应图像</li>
               <li>Drag image or use sliders after zooming / 放大后可拖动图像或使用滑块查看</li>
@@ -49,7 +49,7 @@
         </div>
         <div class="shortcut-strip" aria-label="Keyboard guide">
           <span><kbd>←</kbd><kbd>→</kbd> Image / 图片</span>
-          <span><kbd>Enter</kbd> Confirm or submit / 确认或提交</span>
+          <span><kbd>Enter</kbd> <span id="enterShortcutAction">Submit / 提交</span></span>
           <span><kbd>Backspace</kbd> Clear / 清除</span>
           <span><kbd>Letter</kbd> Label / 标签</span>
           <span><kbd>+</kbd><kbd>-</kbd><kbd>0</kbd> Zoom / 缩放</span>
@@ -107,15 +107,14 @@
           <div id="listView" class="list-view hidden"></div>
         </section>
 
-        <section class="feedback-panel" aria-label="Feedback">
-          <div class="feedback-primary">
+        <section id="feedbackPanel" class="feedback-panel" aria-label="Feedback">
+          <div id="feedbackPrimary" class="feedback-primary">
             <button id="confirmPredefinedButton" class="confirm-button" type="button">
               <span id="confirmStateBadge" class="confirm-state-badge">Not confirmed / 未确认</span>
               <span class="confirm-action">Confirm Label / 确认标签</span>
               <span id="predefinedLabelText"></span>
               <span id="confirmKeyCue" class="button-cue"><kbd>Enter</kbd></span>
             </button>
-            <span id="recordState" class="record-state">No record</span>
           </div>
 
           <div id="labelOptions" class="label-options" aria-label="Selectable labels"></div>
@@ -132,6 +131,7 @@
           </div>
 
           <div class="submit-row">
+            <span id="recordState" class="record-state">No record</span>
             <span id="saveStatus" class="save-status"></span>
             <button id="clearButton" class="secondary-button" type="button">
               Clear <span class="button-cue"><kbd>Backspace</kbd></span>

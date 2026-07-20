@@ -24,44 +24,67 @@ data-folder/
     image-002.jpg
 ```
 
-`dataset.json` maps each image folder to its predefined label and defines the selectable label list. Put labels directly in one list; each label item has a `name` and `shortcut`.
+`dataset.json` defines the image folders and label groups. Each group can be required or optional and can allow either one or multiple selections. Flat `labels` lists from older datasets remain supported as one optional multi-select group.
 
 ```json
 {
   "version": 1,
-  "labels": [
-    { "name": "白内障", "shortcut": "b" },
-    { "name": "青光眼", "shortcut": "g" },
-    { "name": "DR", "shortcut": "d" },
-    { "name": "AMD", "shortcut": "a" },
-    { "name": "RVO", "shortcut": "v" },
-    { "name": "视网膜动脉阻塞", "shortcut": "r" },
-    { "name": "视网膜脱离", "shortcut": "t" },
-    { "name": "黄斑前膜", "shortcut": "m" },
-    { "name": "黄斑裂孔", "shortcut": "h" },
-    { "name": "病理性近视", "shortcut": "p" },
-    { "name": "豹纹状眼底", "shortcut": "h" },
-    { "name": "其他眼底疾病", "shortcut": "o" },
-    { "name": "眼底未见明显异常", "shortcut": "n" }
+  "labelGroups": [
+    {
+      "id": "image-quality",
+      "name": "图像质量",
+      "required": true,
+      "selection": "single",
+      "labels": [
+        { "name": "Gradable / 可分级", "shortcut": "q" },
+        { "name": "Ungradable / 不可分级", "shortcut": "u" }
+      ]
+    },
+    {
+      "id": "disease-classification",
+      "name": "疾病分类",
+      "required": true,
+      "selection": "multiple",
+      "labels": [
+        { "name": "正常", "shortcut": "n" },
+        { "name": "眼底疾病", "shortcut": "f" },
+        { "name": "青光眼", "shortcut": "g" },
+        { "name": "屈光间质混浊", "shortcut": "o" },
+        { "name": "不确定", "shortcut": "x" }
+      ]
+    },
+    {
+      "id": "referral",
+      "name": "是否需要转诊",
+      "required": true,
+      "selection": "single",
+      "labels": [
+        { "name": "急诊转诊", "shortcut": "1" },
+        { "name": "常规转诊", "shortcut": "2" },
+        { "name": "不转诊", "shortcut": "3" }
+      ]
+    }
   ],
-  "folders": {
-    "黄斑前膜": "黄斑前膜",
-    "黄斑裂孔": "黄斑裂孔"
-  }
+  "folders": [
+    { "folder": "黄斑前膜", "name": "黄斑前膜" },
+    { "folder": "黄斑裂孔", "name": "黄斑裂孔" }
+  ]
 }
 ```
+
+The confirmation button is hidden by default. Add `"confirmPredefinedLabel": true` at the top level only for datasets that need predefined-label confirmation. In that mode, each folder can specify `predefinedLabel`.
 
 MedLabeller writes feedback to `medlabeller-results.json` and customized labels/shortcuts to `medlabeller-settings.json` inside the selected data folder.
 
 ## Keyboard
 
-- `Enter`: confirm the predefined label when no correction is selected; submit selected labels when corrections are selected.
+- `Enter`: validate required groups, submit, and move to the next image. In confirmation mode, it confirms the predefined label when no correction is selected.
 - `Backspace`: clear the current image feedback.
 - `Left` / `Right`: previous or next image.
-- Label shortcuts such as `b`, `g`, `d`: select labels.
+- Label shortcuts such as `q`, `n`, `1`: select labels while enforcing each group’s single/multiple rule.
 - `+` / `-` / `0`: zoom in, zoom out, fit full image.
 - After zooming, drag the image or use the horizontal and vertical sliders to inspect different areas.
-- `Confirm Label` confirms the predefined/current label for the image.
+- `Confirm Label`: shown only when `confirmPredefinedLabel` is enabled.
 
 ## Package
 

@@ -37,20 +37,41 @@ const DEFAULT_SHORTCUTS = [
   "o",
   "p"
 ];
-const SMOKE_LABELS = [
-  { name: "白内障", shortcut: "b" },
-  { name: "青光眼", shortcut: "g" },
-  { name: "DR", shortcut: "d" },
-  { name: "AMD", shortcut: "a" },
-  { name: "RVO", shortcut: "v" },
-  { name: "视网膜动脉阻塞", shortcut: "r" },
-  { name: "视网膜脱离", shortcut: "t" },
-  { name: "黄斑前膜", shortcut: "m" },
-  { name: "黄斑裂孔", shortcut: "h" },
-  { name: "病理性近视", shortcut: "p" },
-  { name: "豹纹状眼底", shortcut: "h" },
-  { name: "其他眼底疾病", shortcut: "o" },
-  { name: "眼底未见明显异常", shortcut: "n" }
+const SMOKE_LABEL_GROUPS = [
+  {
+    id: "image-quality",
+    name: "图像质量",
+    required: true,
+    selection: "single",
+    labels: [
+      { name: "Gradable / 可分级", shortcut: "q" },
+      { name: "Ungradable / 不可分级", shortcut: "u" }
+    ]
+  },
+  {
+    id: "disease-classification",
+    name: "疾病分类",
+    required: true,
+    selection: "multiple",
+    labels: [
+      { name: "正常", shortcut: "n" },
+      { name: "眼底疾病", shortcut: "f" },
+      { name: "青光眼", shortcut: "g" },
+      { name: "屈光间质混浊", shortcut: "o" },
+      { name: "不确定", shortcut: "x" }
+    ]
+  },
+  {
+    id: "referral",
+    name: "是否需要转诊",
+    required: true,
+    selection: "single",
+    labels: [
+      { name: "急诊转诊", shortcut: "1" },
+      { name: "常规转诊", shortcut: "2" },
+      { name: "不转诊", shortcut: "3" }
+    ]
+  }
 ];
 const SMOKE_GROUPS = {
   "黄斑前膜": "黄斑前膜",
@@ -146,6 +167,15 @@ async function runSmokeTest() {
     throw new Error("Smoke test failed: no labels were loaded.");
   }
 
+  if (data.labelGroups.length !== 3 || data.confirmPredefinedLabel) {
+    throw new Error("Smoke test failed: grouped labels or confirmation visibility were normalized incorrectly.");
+  }
+
+  const singleGroups = data.labelGroups.filter((labelGroup) => labelGroup.selection === "single");
+  if (singleGroups.length !== 2 || data.labelGroups.some((labelGroup) => !labelGroup.required)) {
+    throw new Error("Smoke test failed: required and selection rules were normalized incorrectly.");
+  }
+
   if (data.groups.length === 0) {
     throw new Error("Smoke test failed: no image groups were loaded.");
   }
@@ -178,19 +208,25 @@ async function runUiSmokeTest() {
   const result = await testWindow.webContents.executeJavaScript(`
     (async () => {
       try {
+        const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+        const nextFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const press = (key) =>
+          window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        const activeNames = (selector = document) =>
+          Array.from(selector.querySelectorAll(".label-chip.active .label-name")).map((node) => node.textContent);
+
         openWorkspace(${serializedData});
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await nextFrames();
         const image = document.getElementById("mainImage");
         if (!image.complete) {
           await new Promise((resolve) => image.addEventListener("load", resolve, { once: true }));
         }
         await new Promise((resolve) => requestAnimationFrame(resolve));
-        const beforeIndex = document.getElementById("imageCounter").textContent;
         const canvasRect = document.getElementById("imageCanvas").getBoundingClientRect();
         const imageRect = image.getBoundingClientRect();
         const stageRect = document.getElementById("imageStage").getBoundingClientRect();
         const shortcutRows = new Set(
-          Array.from(document.querySelectorAll(".shortcut-strip span")).map((node) => Math.round(node.getBoundingClientRect().top))
+          Array.from(document.querySelectorAll(".shortcut-strip > span")).map((node) => Math.round(node.getBoundingClientRect().top))
         ).size;
         const objectFit = getComputedStyle(document.getElementById("mainImage")).objectFit;
         const panSliderCount = document.querySelectorAll(".pan-slider").length;
@@ -211,49 +247,90 @@ async function runUiSmokeTest() {
         }
         const panTransformAfter = image.style.transform;
         document.getElementById("zoomResetButton").click();
-        const confirmStartIndex = document.getElementById("imageCounter").textContent;
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        const confirmNextIndex = document.getElementById("imageCounter").textContent;
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 150));
-        const confirmActive = document.getElementById("confirmPredefinedButton").classList.contains("active");
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 150));
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        const activeBeforeClear = Array.from(document.querySelectorAll(".label-chip.active .label-name")).map((node) => node.textContent);
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 80));
-        const activeAfterClear = Array.from(document.querySelectorAll(".label-chip.active .label-name")).map((node) => node.textContent);
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        const activeAfterFirstH = Array.from(document.querySelectorAll(".label-chip.active .label-name")).map((node) => node.textContent);
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        const confirmHiddenByDefault = document.getElementById("confirmPredefinedButton").classList.contains("hidden");
+        const labelGroupCount = document.querySelectorAll(".label-group").length;
         const labelCount = document.querySelectorAll(".label-chip").length;
-        const activeLabels = Array.from(document.querySelectorAll(".label-chip.active .label-name")).map((node) => node.textContent);
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        const initialIndex = document.getElementById("imageCounter").textContent;
+        press("Enter");
+        await wait(120);
+        const requiredBlocked = document.getElementById("imageCounter").textContent === initialIndex;
+        const invalidGroupCount = document.querySelectorAll(".label-group.invalid").length;
+
+        press("q");
+        await wait(40);
+        press("u");
+        await wait(40);
+        const qualitySelections = activeNames(document.querySelector('[data-label-group-id="image-quality"]'));
+
+        press("n");
+        await wait(40);
+        press("f");
+        await wait(40);
+        const diseaseSelections = activeNames(document.querySelector('[data-label-group-id="disease-classification"]'));
+
+        press("1");
+        await wait(40);
+        press("2");
+        await wait(40);
+        const referralSelections = activeNames(document.querySelector('[data-label-group-id="referral"]'));
+        const activeBeforeSubmit = activeNames();
+
+        press("Enter");
+        await wait(500);
+        const normalAdvanced = document.getElementById("imageCounter").textContent !== initialIndex;
+        const firstImagePath = ${serializedData}.groups[0].images[0].relativePath;
+        const normalRecord = state.results.items[firstImagePath];
+        press("ArrowLeft");
+        await wait(150);
+        const normalRecordState = document.getElementById("recordState").textContent;
+        press("Backspace");
+        await wait(150);
+        const activeAfterClear = activeNames();
+
+        const confirmationData = {
+          ...${serializedData},
+          confirmPredefinedLabel: true,
+          results: { version: 1, items: {} }
+        };
+        openWorkspace(confirmationData);
+        await nextFrames();
+        const confirmVisibleWhenEnabled = !document.getElementById("confirmPredefinedButton").classList.contains("hidden");
+        const confirmStartIndex = document.getElementById("imageCounter").textContent;
+        press("Enter");
+        await wait(500);
+        const confirmAdvanced = document.getElementById("imageCounter").textContent !== confirmStartIndex;
+        press("ArrowLeft");
+        await wait(150);
+        const confirmActive = document.getElementById("confirmPredefinedButton").classList.contains("active");
+
         return {
           ok: true,
           labelCount,
+          labelGroupCount,
           objectFit,
           panSliderCount,
           imageFitsCanvas: imageRect.width <= canvasRect.width + 1 && imageRect.height <= canvasRect.height + 1,
           stageUsesHorizontalRoom: stageRect.width > stageRect.height + 80,
           shortcutRows,
           panSliderMoved: panTransformBefore !== panTransformAfter,
-          confirmAdvanced: confirmStartIndex !== confirmNextIndex,
+          confirmHiddenByDefault,
+          confirmVisibleWhenEnabled,
           confirmActive,
-          activeBeforeClear,
+          confirmAdvanced,
+          requiredBlocked,
+          invalidGroupCount,
+          qualitySelections,
+          diseaseSelections,
+          referralSelections,
+          activeBeforeSubmit,
+          normalAdvanced,
+          normalDecision: normalRecord && normalRecord.decision,
+          structuredGroupCount: normalRecord && normalRecord.selectedLabelGroups
+            ? normalRecord.selectedLabelGroups.length
+            : 0,
+          normalRecordState,
           activeAfterClear,
-          activeAfterFirstH,
-          activeLabels,
-          beforeIndex,
-          afterIndex: document.getElementById("imageCounter").textContent
         };
       } catch (error) {
         return {
@@ -272,6 +349,10 @@ async function runUiSmokeTest() {
     throw new Error(`UI smoke test failed: expected ${data.labels.length} label buttons, found ${result.labelCount}.`);
   }
 
+  if (result.labelGroupCount !== 3 || !result.confirmHiddenByDefault || !result.confirmVisibleWhenEnabled) {
+    throw new Error("UI smoke test failed: grouped labels or conditional confirmation visibility did not render correctly.");
+  }
+
   if (
     result.objectFit !== "contain" ||
     !result.imageFitsCanvas ||
@@ -286,33 +367,40 @@ async function runUiSmokeTest() {
     throw new Error(`UI smoke test failed: shortcut hints used ${result.shortcutRows} rows.`);
   }
 
+  if (!result.requiredBlocked || result.invalidGroupCount !== 3) {
+    throw new Error("UI smoke test failed: required label groups did not block an incomplete submission.");
+  }
+
+  if (
+    result.qualitySelections.length !== 1 ||
+    !result.qualitySelections.includes("Ungradable / 不可分级") ||
+    !result.diseaseSelections.includes("正常") ||
+    !result.diseaseSelections.includes("眼底疾病") ||
+    result.referralSelections.length !== 1 ||
+    !result.referralSelections.includes("常规转诊")
+  ) {
+    throw new Error("UI smoke test failed: single-choice or multi-choice label behavior was incorrect.");
+  }
+
+  if (
+    !result.normalAdvanced ||
+    result.normalDecision !== "labelled" ||
+    result.structuredGroupCount !== 3 ||
+    result.normalRecordState !== "Labels submitted"
+  ) {
+    throw new Error("UI smoke test failed: normal grouped submission was not saved and advanced correctly.");
+  }
+
+  if (result.activeBeforeSubmit.length !== 4 || result.activeAfterClear.length !== 0) {
+    throw new Error("UI smoke test failed: grouped selections or Backspace clear behaved incorrectly.");
+  }
+
   if (!result.confirmAdvanced || !result.confirmActive) {
-    throw new Error(`UI smoke test failed: confirm label did not advance or show confirmed state. ${JSON.stringify({
-      confirmAdvanced: result.confirmAdvanced,
-      confirmActive: result.confirmActive,
-      beforeIndex: result.beforeIndex,
-      afterIndex: result.afterIndex
-    })}`);
-  }
-
-  if (!result.activeBeforeClear.includes("白内障") || result.activeAfterClear.length !== 0) {
-    throw new Error("UI smoke test failed: Backspace did not clear selected labels.");
-  }
-
-  if (!result.activeLabels.includes("白内障")) {
-    throw new Error("UI smoke test failed: pressing b did not select 白内障.");
-  }
-
-  if (!result.activeAfterFirstH.includes("黄斑裂孔") || !result.activeLabels.includes("豹纹状眼底")) {
-    throw new Error("UI smoke test failed: duplicate shortcut h did not cycle through both labels.");
-  }
-
-  if (result.beforeIndex === result.afterIndex) {
-    throw new Error("UI smoke test failed: pressing Enter did not advance to the next image.");
+    throw new Error("UI smoke test failed: explicitly enabled confirmation did not submit and show confirmed state.");
   }
 
   console.log(
-    `UI smoke test passed: ${result.labelCount} label buttons, two-row hints, full-image fit, flexible viewer, pan sliders, confirm advance, Backspace clear, shortcuts b/h, Enter submit.`
+    `UI smoke test passed: ${result.labelCount} labels in ${result.labelGroupCount} groups, required validation, single/multiple choice, conditional confirmation, full-image fit, pan sliders, keyboard submit, and Backspace clear.`
   );
 }
 
@@ -322,7 +410,7 @@ async function createSmokeDataFolder(folderName) {
   await fs.mkdir(smokeDataPath, { recursive: true });
   await writeJson(path.join(smokeDataPath, DESCRIPTOR_FILE), {
     version: 1,
-    labels: SMOKE_LABELS,
+    labelGroups: SMOKE_LABEL_GROUPS,
     folders: SMOKE_GROUPS
   });
 
@@ -423,14 +511,20 @@ ipcMain.handle("data:save-results", async (_event, payload) => {
 ipcMain.handle("data:save-settings", async (_event, payload) => {
   return withErrorBoundary(async () => {
     const folderPath = await assertDataFolder(payload.folderPath);
+    const settingsSource = payload.settings || {};
+    const labelGroups = normalizeLabelGroups(
+      Array.isArray(settingsSource.labelGroups) && settingsSource.labelGroups.length > 0
+        ? { labelGroups: settingsSource.labelGroups }
+        : { labels: settingsSource.labels || [] }
+    );
     const output = {
       version: 1,
       updatedAt: new Date().toISOString(),
-      labels: normalizeLabels(payload.settings ? payload.settings.labels : [])
+      labelGroups
     };
 
     await writeJson(path.join(folderPath, SETTINGS_FILE), output);
-    return { ok: true, settings: output };
+    return { ok: true, settings: { ...output, labels: flattenNormalizedLabelGroups(labelGroups) } };
   });
 });
 
@@ -469,16 +563,25 @@ async function loadDataFolder(folderPath) {
   const dataFolder = await assertDataFolder(folderPath);
   const descriptorPath = path.join(dataFolder, DESCRIPTOR_FILE);
   const descriptor = await readJson(descriptorPath);
-  const descriptorLabels = normalizeLabels(descriptor.labels || []);
+  const descriptorLabelGroups = normalizeLabelGroups(descriptor);
   const settingsPath = path.join(dataFolder, SETTINGS_FILE);
   const resultPath = path.join(dataFolder, RESULTS_FILE);
   const savedSettings = await readJsonIfExists(settingsPath);
   const savedResults = await readJsonIfExists(resultPath);
-  const labels = normalizeLabels(
-    savedSettings && Array.isArray(savedSettings.labels) && savedSettings.labels.length > 0
-      ? savedSettings.labels
-      : descriptorLabels
-  );
+  let labelGroups = descriptorLabelGroups;
+
+  if (savedSettings && Array.isArray(savedSettings.labelGroups) && savedSettings.labelGroups.length > 0) {
+    labelGroups = normalizeLabelGroups({ labelGroups: savedSettings.labelGroups });
+  } else if (
+    !Array.isArray(descriptor.labelGroups) &&
+    savedSettings &&
+    Array.isArray(savedSettings.labels) &&
+    savedSettings.labels.length > 0
+  ) {
+    labelGroups = normalizeLabelGroups({ labels: savedSettings.labels });
+  }
+
+  const labels = flattenNormalizedLabelGroups(labelGroups);
   const groups = normalizeGroups(descriptor);
 
   for (const group of groups) {
@@ -492,11 +595,14 @@ async function loadDataFolder(folderPath) {
     resultsFile: RESULTS_FILE,
     settingsFile: SETTINGS_FILE,
     labels,
+    labelGroups,
+    confirmPredefinedLabel: normalizeConfirmPredefinedLabel(descriptor),
     groups,
     results: normalizeResults(savedResults),
     settings: {
       version: 1,
-      labels
+      labels,
+      labelGroups
     }
   };
 }
@@ -558,6 +664,101 @@ function normalizeResults(results) {
   };
 }
 
+function normalizeLabelGroups(descriptor) {
+  const sourceGroups = descriptor && Array.isArray(descriptor.labelGroups) ? descriptor.labelGroups : null;
+
+  if (!sourceGroups || sourceGroups.length === 0) {
+    const labels = normalizeLabels(descriptor && Array.isArray(descriptor.labels) ? descriptor.labels : []);
+    if (labels.length === 0) {
+      return [];
+    }
+
+    const id = "labels";
+    const name = "Labels / 标签";
+    return [
+      {
+        id,
+        name,
+        required: false,
+        selection: "multiple",
+        labels: labels.map((label) => ({ ...label, groupId: id, groupName: name, category: name }))
+      }
+    ];
+  }
+
+  const usedGroupIds = new Set();
+  const normalizedGroups = [];
+  const labelSources = [];
+
+  sourceGroups.forEach((entry, index) => {
+    const source = entry && typeof entry === "object" ? entry : {};
+    const name = String(source.name || source.title || source.id || `Label group ${index + 1}`).trim();
+    const baseId = slugify(source.id || name, `label-group-${index + 1}`);
+    let id = baseId;
+    let suffix = 2;
+    while (usedGroupIds.has(id)) {
+      id = `${baseId}-${suffix}`;
+      suffix += 1;
+    }
+    usedGroupIds.add(id);
+
+    const rawLabels = flattenLabels(source.labels || source.options || source.items || []);
+    if (rawLabels.length === 0) {
+      throw new Error(`Label group "${name}" must define at least one label.`);
+    }
+
+    normalizedGroups.push({
+      id,
+      name,
+      required: source.required === true || source.mandatory === true,
+      selection: normalizeSelectionMode(source.selection || source.choice || source.mode, source.multiple)
+    });
+
+    rawLabels.forEach((label) => {
+      labelSources.push({
+        ...label,
+        groupId: id,
+        groupName: name,
+        category: name
+      });
+    });
+  });
+
+  const labels = normalizeLabels(labelSources);
+  return normalizedGroups.map((group) => ({
+    ...group,
+    labels: labels.filter((label) => label.groupId === group.id)
+  }));
+}
+
+function normalizeSelectionMode(value, multiple) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (["single", "one", "radio", "single-choice", "single_choice"].includes(normalized)) {
+    return "single";
+  }
+  if (["multiple", "multi", "checkbox", "multi-choice", "multi_choice"].includes(normalized)) {
+    return "multiple";
+  }
+  return multiple === false ? "single" : "multiple";
+}
+
+function flattenNormalizedLabelGroups(labelGroups) {
+  return labelGroups.flatMap((group) => group.labels || []);
+}
+
+function normalizeConfirmPredefinedLabel(descriptor) {
+  if (!descriptor || typeof descriptor !== "object") {
+    return false;
+  }
+
+  const setting = descriptor.confirmPredefinedLabel ?? descriptor.confirmLabel;
+  if (setting === true) {
+    return true;
+  }
+
+  return Boolean(setting && typeof setting === "object" && setting.enabled === true);
+}
+
 function normalizeLabels(labels) {
   const usedIds = new Set();
 
@@ -586,7 +787,9 @@ function normalizeLabels(labels) {
         id,
         name,
         shortcut,
-        category: String(source.category || "").trim()
+        category: String(source.category || source.groupName || "").trim(),
+        groupId: String(source.groupId || "").trim(),
+        groupName: String(source.groupName || source.category || "").trim()
       };
     })
     .filter(Boolean);

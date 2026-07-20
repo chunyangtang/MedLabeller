@@ -3,6 +3,7 @@ const api = window.medLabeller;
 const state = {
   data: null,
   labels: [],
+  labelGroups: [],
   results: { version: 1, items: {} },
   selectedGroupId: null,
   imageIndex: 0,
@@ -10,6 +11,7 @@ const state = {
   zoom: 1,
   pan: { x: 0, y: 0 },
   selectedLabelIds: new Set(),
+  invalidLabelGroupIds: new Set(),
   customLabel: "",
   description: "",
   saveTimer: null,
@@ -21,7 +23,18 @@ const state = {
 };
 
 const els = {};
-const RESERVED_SHORTCUTS = new Set(["enter", "arrowleft", "arrowright", "arrowup", "arrowdown", "escape"]);
+const RESERVED_SHORTCUTS = new Set([
+  "enter",
+  "arrowleft",
+  "arrowright",
+  "arrowup",
+  "arrowdown",
+  "escape",
+  "0",
+  "+",
+  "-",
+  "="
+]);
 
 document.addEventListener("DOMContentLoaded", () => {
   cacheElements();
@@ -40,6 +53,7 @@ function cacheElements() {
     "selectFolderButton",
     "launchStatus",
     "dataFolderPath",
+    "enterShortcutAction",
     "settingsButton",
     "changeFolderButton",
     "groupBar",
@@ -63,6 +77,8 @@ function cacheElements() {
     "emptyImageMessage",
     "gridView",
     "listView",
+    "feedbackPanel",
+    "feedbackPrimary",
     "confirmPredefinedButton",
     "predefinedLabelText",
     "confirmStateBadge",
@@ -160,7 +176,12 @@ async function reloadDataFolder() {
 
 function openWorkspace(data) {
   state.data = data;
-  state.labels = data.labels || [];
+  const incomingLabels = data.labels || [];
+  state.labelGroups =
+    data.labelGroups && data.labelGroups.length > 0
+      ? data.labelGroups
+      : createFallbackLabelGroups(incomingLabels);
+  state.labels = state.labelGroups.flatMap((labelGroup) => labelGroup.labels || []);
   state.results = normalizeResults(data.results);
   state.selectedGroupId = data.groups && data.groups.length > 0 ? data.groups[0].id : null;
   state.imageIndex = 0;
@@ -211,7 +232,10 @@ function renderGroups() {
       <span></span>
     `;
     button.querySelector("strong").textContent = group.name || group.folder;
-    button.querySelector("span").textContent = `${group.predefinedLabel || "No label"} | ${progress.done}/${progress.total}`;
+    const predefined = state.data.confirmPredefinedLabel
+      ? `${group.predefinedLabel || "No predefined label"} | `
+      : "";
+    button.querySelector("span").textContent = `${predefined}${progress.done}/${progress.total} completed`;
     button.addEventListener("click", () => selectGroup(group.id));
     fragment.appendChild(button);
   });
@@ -338,27 +362,56 @@ function renderLabels() {
     return;
   }
 
-  state.labels.forEach((label) => {
-    const button = document.createElement("button");
-    const shortcutCount = countShortcutUsers(label.shortcut);
-    button.type = "button";
-    button.className = `label-chip${state.selectedLabelIds.has(label.id) ? " active" : ""}`;
-    button.dataset.labelId = label.id;
-    button.title =
-      shortcutCount > 1
-        ? `Shortcut ${label.shortcut.toUpperCase()} is shared; press repeatedly to cycle. / 快捷键 ${label.shortcut.toUpperCase()} 重复使用，连续按可切换。`
-        : `Shortcut ${label.shortcut || "-"} / 快捷键 ${label.shortcut || "-"}`;
+  state.labelGroups.forEach((labelGroup) => {
+    const section = document.createElement("section");
+    const invalid = state.invalidLabelGroupIds.has(labelGroup.id);
+    section.className = `label-group${invalid ? " invalid" : ""}`;
+    section.dataset.labelGroupId = labelGroup.id;
+    section.setAttribute("aria-invalid", invalid ? "true" : "false");
 
-    const shortcut = document.createElement("span");
-    shortcut.className = "shortcut";
-    shortcut.textContent = label.shortcut || "-";
+    const header = document.createElement("header");
+    header.className = "label-group-header";
 
-    const name = document.createElement("span");
-    name.className = "label-name";
-    name.textContent = label.name;
+    const name = document.createElement("h3");
+    name.textContent = labelGroup.name;
 
-    button.append(shortcut, name);
-    fragment.appendChild(button);
+    const rules = document.createElement("span");
+    rules.className = "label-group-rules";
+    rules.textContent = `${labelGroup.required ? "Required / 必填" : "Optional / 可选"} · ${
+      labelGroup.selection === "single" ? "Single / 单选" : "Multiple / 多选"
+    }`;
+    header.append(name, rules);
+
+    const options = document.createElement("div");
+    options.className = "label-group-options";
+
+    labelGroup.labels.forEach((label) => {
+      const button = document.createElement("button");
+      const shortcutCount = countShortcutUsers(label.shortcut);
+      const selected = state.selectedLabelIds.has(label.id);
+      button.type = "button";
+      button.className = `label-chip${selected ? " active" : ""}`;
+      button.dataset.labelId = label.id;
+      button.setAttribute("aria-pressed", selected ? "true" : "false");
+      button.title =
+        shortcutCount > 1
+          ? `Shortcut ${label.shortcut.toUpperCase()} is shared; press repeatedly to cycle. / 快捷键 ${label.shortcut.toUpperCase()} 重复使用，连续按可切换。`
+          : `Shortcut ${label.shortcut || "-"} / 快捷键 ${label.shortcut || "-"}`;
+
+      const shortcut = document.createElement("span");
+      shortcut.className = "shortcut";
+      shortcut.textContent = label.shortcut || "-";
+
+      const labelName = document.createElement("span");
+      labelName.className = "label-name";
+      labelName.textContent = label.name;
+
+      button.append(shortcut, labelName);
+      options.appendChild(button);
+    });
+
+    section.append(header, options);
+    fragment.appendChild(section);
   });
 
   els.labelOptions.replaceChildren(fragment);
@@ -377,8 +430,10 @@ function renderFeedbackState() {
   const group = getCurrentGroup();
   const image = getCurrentImage();
   const record = image ? state.results.items[image.relativePath] : null;
+  const showConfirmation = Boolean(state.data && state.data.confirmPredefinedLabel);
   const hasCorrection = hasCorrectionInput();
   const confirmed =
+    showConfirmation &&
     record &&
     record.decision === "confirmed" &&
     !hasCorrection &&
@@ -390,12 +445,19 @@ function renderFeedbackState() {
   els.confirmStateBadge.textContent = confirmed ? "Confirmed / 已确认" : "Not confirmed / 未确认";
   els.customLabelInput.value = state.customLabel;
   els.descriptionInput.value = state.description;
+  els.enterShortcutAction.textContent = showConfirmation
+    ? "Confirm or submit / 确认或提交"
+    : "Submit / 提交";
+  els.feedbackPanel.classList.toggle("no-confirmation", !showConfirmation);
+  els.feedbackPrimary.classList.toggle("hidden", !showConfirmation);
+  els.confirmPredefinedButton.classList.toggle("hidden", !showConfirmation);
   els.confirmPredefinedButton.disabled = !image;
   els.confirmPredefinedButton.classList.toggle("active", Boolean(confirmed));
   els.submitButton.disabled = !image;
-  els.clearButton.disabled = !image || !record;
-  els.confirmKeyCue.classList.toggle("hidden", hasCorrection || !image);
-  els.submitKeyCue.classList.toggle("hidden", !hasCorrection || !image);
+  els.clearButton.disabled =
+    !image || (!record && !hasCorrectionInput() && state.invalidLabelGroupIds.size === 0);
+  els.confirmKeyCue.classList.toggle("hidden", !showConfirmation || hasCorrection || !image);
+  els.submitKeyCue.classList.toggle("hidden", (showConfirmation && !hasCorrection) || !image);
 
   if (!image) {
     els.recordState.textContent = "No image";
@@ -405,6 +467,8 @@ function renderFeedbackState() {
     els.recordState.textContent = "Predefined label confirmed";
   } else if (record.decision === "corrected") {
     els.recordState.textContent = "Correction submitted";
+  } else if (record.decision === "labelled") {
+    els.recordState.textContent = "Labels submitted";
   } else {
     els.recordState.textContent = "Draft";
   }
@@ -416,6 +480,38 @@ function hasCorrectionInput() {
     state.customLabel.trim().length > 0 ||
     state.description.trim().length > 0
   );
+}
+
+function createFallbackLabelGroups(labels) {
+  if (!labels || labels.length === 0) {
+    return [];
+  }
+
+  return [
+    {
+      id: "labels",
+      name: "Labels / 标签",
+      required: false,
+      selection: "multiple",
+      labels: labels.map((label) => ({
+        ...label,
+        groupId: "labels",
+        groupName: "Labels / 标签"
+      }))
+    }
+  ];
+}
+
+function getLabelGroup(groupId) {
+  return state.labelGroups.find((labelGroup) => labelGroup.id === groupId) || null;
+}
+
+function hasGroupSelection(labelGroup) {
+  return labelGroup.labels.some((label) => state.selectedLabelIds.has(label.id));
+}
+
+function getMissingRequiredLabelGroups() {
+  return state.labelGroups.filter((labelGroup) => labelGroup.required && !hasGroupSelection(labelGroup));
 }
 
 function selectGroup(groupId) {
@@ -493,7 +589,7 @@ function getGroupProgress(group) {
   const total = group.images.length;
   const done = group.images.filter((image) => {
     const record = state.results.items[image.relativePath];
-    return record && (record.decision === "confirmed" || record.decision === "corrected");
+    return record && ["confirmed", "corrected", "labelled"].includes(record.decision);
   }).length;
 
   return { done, total };
@@ -504,7 +600,7 @@ function getImageStatus(image) {
   if (!record) {
     return "";
   }
-  if (record.decision === "confirmed" || record.decision === "corrected") {
+  if (["confirmed", "corrected", "labelled"].includes(record.decision)) {
     return "done";
   }
   return "draft";
@@ -520,12 +616,14 @@ function loadCurrentRecord() {
   }
 
   state.selectedLabelIds = new Set(mapRecordLabelsToIds(record));
+  state.invalidLabelGroupIds = new Set();
   state.customLabel = record.customLabel || "";
   state.description = record.description || "";
 }
 
 function resetFormState() {
   state.selectedLabelIds = new Set();
+  state.invalidLabelGroupIds = new Set();
   state.customLabel = "";
   state.description = "";
 }
@@ -565,10 +663,23 @@ function toggleLabel(labelId) {
     return false;
   }
 
+  const label = state.labels.find((candidate) => candidate.id === labelId);
+  const labelGroup = label ? getLabelGroup(label.groupId) : null;
+  if (!label || !labelGroup) {
+    return false;
+  }
+
   if (state.selectedLabelIds.has(labelId)) {
     state.selectedLabelIds.delete(labelId);
   } else {
+    if (labelGroup.selection === "single") {
+      labelGroup.labels.forEach((candidate) => state.selectedLabelIds.delete(candidate.id));
+    }
     state.selectedLabelIds.add(labelId);
+  }
+
+  if (hasGroupSelection(labelGroup)) {
+    state.invalidLabelGroupIds.delete(labelGroup.id);
   }
 
   renderLabels();
@@ -591,11 +702,29 @@ function buildRecord(decision) {
     .map((id) => state.labels.find((label) => label.id === id))
     .filter(Boolean)
     .map((label) => label.name);
+  const selectedLabelGroups = state.labelGroups
+    .map((labelGroup) => {
+      const labels = labelGroup.labels.filter((label) => state.selectedLabelIds.has(label.id));
+      return {
+        groupId: labelGroup.id,
+        groupName: labelGroup.name,
+        labelIds: labels.map((label) => label.id),
+        labels: labels.map((label) => label.name)
+      };
+    })
+    .filter((selection) => selection.labelIds.length > 0);
   const existing = state.results.items[image.relativePath] || {};
   const now = new Date().toISOString();
   const hasCorrection =
     selectedLabelIds.length > 0 || state.customLabel.trim().length > 0 || state.description.trim().length > 0;
-  const finalDecision = decision === "final" ? (hasCorrection ? "corrected" : "confirmed") : "draft";
+  const finalDecision =
+    decision === "final"
+      ? state.data.confirmPredefinedLabel
+        ? hasCorrection
+          ? "corrected"
+          : "confirmed"
+        : "labelled"
+      : "draft";
 
   return {
     imagePath: image.relativePath,
@@ -606,6 +735,7 @@ function buildRecord(decision) {
     decision: finalDecision,
     selectedLabelIds,
     selectedLabels,
+    selectedLabelGroups,
     customLabel: state.customLabel.trim(),
     description: state.description.trim(),
     updatedAt: now,
@@ -626,14 +756,35 @@ function saveDraft() {
 
 async function confirmCurrent(advance) {
   resetFormState();
-  await submitCurrent(advance);
+  await submitCurrent(advance, { confirm: true });
 }
 
-async function submitCurrent(advance) {
+async function submitCurrent(advance, options = {}) {
   const image = getCurrentImage();
   if (!image) {
-    return;
+    return false;
   }
+
+  const confirmingPredefined =
+    Boolean(state.data.confirmPredefinedLabel) && (options.confirm === true || !hasCorrectionInput());
+  if (!confirmingPredefined) {
+    const missingGroups = getMissingRequiredLabelGroups();
+    if (missingGroups.length > 0) {
+      state.invalidLabelGroupIds = new Set(missingGroups.map((labelGroup) => labelGroup.id));
+      renderLabels();
+      showFeedbackMessage(
+        `Required: ${missingGroups.map((labelGroup) => labelGroup.name).join(", ")} / 请完成必填项`,
+        true
+      );
+      const firstInvalid = els.labelOptions.querySelector(".label-group.invalid");
+      if (firstInvalid) {
+        firstInvalid.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      return false;
+    }
+  }
+
+  state.invalidLabelGroupIds = new Set();
 
   const finalRecord = buildRecord("final");
   state.results.items[image.relativePath] = finalRecord;
@@ -644,6 +795,7 @@ async function submitCurrent(advance) {
     playAnnotationFeedback(finalRecord.decision);
     moveToNextAfterSubmit();
   }
+  return saved;
 }
 
 async function clearCurrent() {
@@ -652,7 +804,11 @@ async function clearCurrent() {
     return;
   }
 
-  if (!state.results.items[image.relativePath] && !hasCorrectionInput()) {
+  if (
+    !state.results.items[image.relativePath] &&
+    !hasCorrectionInput() &&
+    state.invalidLabelGroupIds.size === 0
+  ) {
     return;
   }
 
@@ -677,14 +833,24 @@ function moveToNextAfterSubmit() {
 
 function playAnnotationFeedback(decision) {
   const message =
-    decision === "confirmed" ? "Label confirmed / 标签已确认" : "Correction submitted / 修正已提交";
+    decision === "confirmed"
+      ? "Label confirmed / 标签已确认"
+      : decision === "labelled"
+        ? "Labels submitted / 标签已提交"
+        : "Correction submitted / 修正已提交";
+  const target = decision === "confirmed" ? els.confirmPredefinedButton : els.submitButton;
 
-  els.confirmPredefinedButton.classList.remove("annotated-pulse");
-  void els.confirmPredefinedButton.offsetWidth;
-  els.confirmPredefinedButton.classList.add("annotated-pulse");
+  target.classList.remove("annotated-pulse");
+  void target.offsetWidth;
+  target.classList.add("annotated-pulse");
 
+  showFeedbackMessage(message, false);
+}
+
+function showFeedbackMessage(message, isError) {
   window.clearTimeout(state.flashTimer);
   els.annotationFlash.textContent = message;
+  els.annotationFlash.classList.toggle("error", Boolean(isError));
   els.annotationFlash.classList.remove("show");
   void els.annotationFlash.offsetWidth;
   els.annotationFlash.classList.add("show");
@@ -983,7 +1149,15 @@ function activateShortcut(shortcutKey) {
   matchingLabels.forEach((label) => state.selectedLabelIds.delete(label.id));
 
   if (selectedIndex < matchingLabels.length - 1) {
-    state.selectedLabelIds.add(matchingLabels[selectedIndex + 1].id);
+    const nextLabel = matchingLabels[selectedIndex + 1];
+    const labelGroup = getLabelGroup(nextLabel.groupId);
+    if (labelGroup && labelGroup.selection === "single") {
+      labelGroup.labels.forEach((label) => state.selectedLabelIds.delete(label.id));
+    }
+    state.selectedLabelIds.add(nextLabel.id);
+    if (labelGroup) {
+      state.invalidLabelGroupIds.delete(labelGroup.id);
+    }
   }
 
   renderLabels();
@@ -1017,7 +1191,7 @@ function renderLabelEditor() {
   const fragment = document.createDocumentFragment();
   const header = document.createElement("div");
   header.className = "label-editor-header";
-  header.innerHTML = "<span>Name</span><span>Shortcut</span><span></span>";
+  header.innerHTML = "<span>Name</span><span>Group</span><span>Shortcut</span><span></span>";
   fragment.appendChild(header);
 
   state.editLabels.forEach((label, index) => {
@@ -1026,10 +1200,19 @@ function renderLabelEditor() {
     row.dataset.index = String(index);
     row.innerHTML = `
       <input data-field="name" type="text" autocomplete="off" />
+      <select data-field="group" aria-label="Label group"></select>
       <input data-field="shortcut" type="text" maxlength="1" autocomplete="off" />
       <button class="icon-button" data-remove-label type="button" title="Remove" aria-label="Remove">x</button>
     `;
     row.querySelector('[data-field="name"]').value = label.name;
+    const groupSelect = row.querySelector('[data-field="group"]');
+    state.labelGroups.forEach((labelGroup) => {
+      const option = document.createElement("option");
+      option.value = labelGroup.id;
+      option.textContent = labelGroup.name;
+      groupSelect.appendChild(option);
+    });
+    groupSelect.value = label.groupId || state.labelGroups[0]?.id || "";
     row.querySelector('[data-field="shortcut"]').value = label.shortcut || "";
     fragment.appendChild(row);
   });
@@ -1050,10 +1233,13 @@ function handleLabelEditorClick(event) {
 }
 
 function addEditLabel() {
+  const firstGroup = state.labelGroups[0];
   state.editLabels.push({
     id: "",
     name: "",
-    shortcut: nextAvailableShortcut()
+    shortcut: nextAvailableShortcut(),
+    groupId: firstGroup ? firstGroup.id : "",
+    groupName: firstGroup ? firstGroup.name : ""
   });
   renderLabelEditor();
   const rows = els.labelEditor.querySelectorAll(".label-editor-row");
@@ -1067,14 +1253,29 @@ async function saveSettings() {
     return;
   }
 
-  const response = await api.saveSettings(state.data.folderPath, { labels });
+  const labelGroups = state.labelGroups.map((labelGroup) => ({
+    id: labelGroup.id,
+    name: labelGroup.name,
+    required: labelGroup.required,
+    selection: labelGroup.selection,
+    labels: labels.filter((label) => label.groupId === labelGroup.id)
+  }));
+  const emptyGroup = labelGroups.find((labelGroup) => labelGroup.labels.length === 0);
+  if (emptyGroup) {
+    els.settingsError.textContent = `Label group "${emptyGroup.name}" needs at least one label.`;
+    return;
+  }
+
+  const response = await api.saveSettings(state.data.folderPath, { labelGroups });
   if (!response.ok) {
     els.settingsError.textContent = response.error;
     return;
   }
 
   state.labels = response.settings.labels;
+  state.labelGroups = response.settings.labelGroups;
   state.data.labels = response.settings.labels;
+  state.data.labelGroups = response.settings.labelGroups;
   state.selectedLabelIds = new Set(Array.from(state.selectedLabelIds).filter((id) => state.labels.some((label) => label.id === id)));
   closeSettings();
   loadCurrentRecord();
@@ -1092,10 +1293,17 @@ function collectEditedLabels() {
   for (const [index, row] of rows.entries()) {
     const existing = state.editLabels[index] || {};
     const name = row.querySelector('[data-field="name"]').value.trim();
+    const groupId = row.querySelector('[data-field="group"]').value;
+    const labelGroup = state.labelGroups.find((candidate) => candidate.id === groupId);
     const shortcut = row.querySelector('[data-field="shortcut"]').value.trim().slice(0, 1);
 
     if (!name) {
       els.settingsError.textContent = "Each label needs a name.";
+      return null;
+    }
+
+    if (!labelGroup) {
+      els.settingsError.textContent = "Each label needs a valid group.";
       return null;
     }
 
@@ -1120,7 +1328,14 @@ function collectEditedLabels() {
       suffix += 1;
     }
     usedIds.add(id);
-    labels.push({ id, name, shortcut, category: existing.category || "" });
+    labels.push({
+      id,
+      name,
+      shortcut,
+      category: labelGroup.name,
+      groupId: labelGroup.id,
+      groupName: labelGroup.name
+    });
   }
 
   if (labels.length === 0) {

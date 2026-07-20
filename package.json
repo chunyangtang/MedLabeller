@@ -25,6 +25,7 @@
     },
     "win": {
       "signAndEditExecutable": false,
+      "artifactName": "${productName}-${version}-Windows-${arch}.${ext}",
       "target": [
         {
           "target": "portable",
