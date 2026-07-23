@@ -94,4 +94,6 @@ npm.cmd run dist
 
 Windows builds produce a portable executable. macOS builds produce a zip package.
 
-GitHub Actions builds a Windows portable package and a macOS Universal zip on every push to `main`, then refreshes the prerelease named `preview`.
+GitHub Actions builds and launch-tests a Windows portable package and a macOS Universal zip on every push to `main`. macOS packages are built on a pinned macOS 15 runner and declare macOS 12.0 as the minimum supported version.
+
+Pushing a version tag such as `v0.1.1` creates a separate prerelease whose tag must match the version in `package.json`. Existing versioned releases are never deleted, force-moved, or overwritten.

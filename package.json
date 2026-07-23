@@ -1,6 +1,6 @@
 {
   "name": "medlabeller",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Install-free desktop app for medical image feedback.",
   "author": "MedLabeller contributors",
   "main": "src/main/main.js",
@@ -36,6 +36,7 @@
       ]
     },
     "mac": {
+      "minimumSystemVersion": "12.0",
       "target": [
         {
           "target": "zip",

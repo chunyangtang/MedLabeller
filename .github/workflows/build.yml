@@ -1,15 +1,14 @@
-name: Build preview release
+name: Build desktop packages
 
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  contents: read
 
 jobs:
   build:
@@ -25,17 +24,19 @@ jobs:
             artifact: medlabeller-windows-portable
             output: dist/*.exe
           - name: macOS Universal
-            os: macos-latest
+            # Keep the packaging/signing host on the last runner generation
+            # verified to launch on supported macOS versions.
+            os: macos-15
             command: npm run dist -- --mac zip --universal --publish never
             artifact: medlabeller-macos-universal
             output: dist/*.zip
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -51,40 +52,101 @@ jobs:
       - name: Build package
         run: ${{ matrix.command }}
 
+      - name: Verify Windows portable launch
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem dist -Filter "*-Windows-*.exe")
+          if ($packages.Count -ne 1) {
+            throw "Expected one Windows portable package, found $($packages.Count)."
+          }
+          & $packages[0].FullName --smoke-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows packaged smoke test failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Verify macOS Universal package
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archives=(dist/*-universal-mac.zip)
+          if [[ "${#archives[@]}" -ne 1 ]]; then
+            echo "Expected one macOS Universal package, found ${#archives[@]}." >&2
+            exit 1
+          fi
+
+          test_root="${RUNNER_TEMP}/medlabeller-package-test"
+          rm -rf "${test_root}"
+          mkdir -p "${test_root}"
+          /usr/bin/ditto -x -k "${archives[0]}" "${test_root}"
+
+          app_bundle="${test_root}/MedLabeller.app"
+          executable="${app_bundle}/Contents/MacOS/MedLabeller"
+          plist="${app_bundle}/Contents/Info.plist"
+
+          test -x "${executable}"
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "${app_bundle}"
+          /usr/bin/lipo -verify_arch x86_64 arm64 "${executable}"
+
+          minimum_version=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "${plist}")
+          if [[ "${minimum_version}" != "12.0" ]]; then
+            echo "Expected LSMinimumSystemVersion 12.0, found ${minimum_version}." >&2
+            exit 1
+          fi
+
+          "${executable}" --smoke-test
+
       - name: Upload package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.output }}
           if-no-files-found: error
 
-  preview-release:
-    name: Publish preview release
+  versioned-release:
+    name: Publish versioned prerelease
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@v6
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: release-assets
 
-      - name: Refresh preview release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify release version
+        shell: bash
         run: |
           set -euo pipefail
-          gh release delete preview --cleanup-tag --yes || true
-          git tag -f preview "$GITHUB_SHA"
-          git push origin refs/tags/preview --force
+          package_version=$(node -p "require('./package.json').version")
+          expected_tag="v${package_version}"
+          if [[ "${GITHUB_REF_NAME}" != "${expected_tag}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package version ${package_version}." >&2
+            exit 1
+          fi
+
+      - name: Create immutable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+
           mapfile -d '' files < <(find release-assets -type f -print0)
-          gh release create preview "${files[@]}" \
-            --title "MedLabeller Preview" \
-            --notes "Automated preview build for commit ${GITHUB_SHA}." \
+          gh release create "${GITHUB_REF_NAME}" "${files[@]}" \
+            --verify-tag \
+            --title "MedLabeller ${GITHUB_REF_NAME}" \
+            --notes "Versioned preview build for commit ${GITHUB_SHA}. Windows portable and macOS Universal packages are attached." \
             --prerelease \
             --latest=false
