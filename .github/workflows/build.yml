@@ -60,9 +60,9 @@ jobs:
           if ($packages.Count -ne 1) {
             throw "Expected one Windows portable package, found $($packages.Count)."
           }
-          & $packages[0].FullName --smoke-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "Windows packaged smoke test failed with exit code $LASTEXITCODE."
+          $process = Start-Process -FilePath $packages[0].FullName -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Windows packaged smoke test failed with exit code $($process.ExitCode)."
           }
 
       - name: Verify macOS Universal package
@@ -87,7 +87,7 @@ jobs:
 
           test -x "${executable}"
           /usr/bin/codesign --verify --deep --strict --verbose=2 "${app_bundle}"
-          /usr/bin/lipo -verify_arch x86_64 arm64 "${executable}"
+          /usr/bin/lipo "${executable}" -verify_arch x86_64 arm64
 
           minimum_version=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "${plist}")
           if [[ "${minimum_version}" != "12.0" ]]; then
